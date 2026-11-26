@@ -1,9 +1,14 @@
 cmake_minimum_required (VERSION 3.16)
 
 # Android keeps clang's default C++ dialect; the Emscripten and native graphs
-# pin C++11.
+# pin C++11. iOS pins gnu++11 instead: the Xcode project compiles the same
+# sources at gnu++0x, and ios-cmake-build#07 keeps that dialect for the stack.
 if (NOT ANDROID)
-   set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11")
+   if (IOS)
+      set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=gnu++11")
+   else()
+      set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11")
+   endif()
 endif()
 
 # Source order is not load-bearing; the list is kept as it is.
@@ -134,6 +139,22 @@ elseif(ANDROID)
 	# dl and log are the platform libraries ndk-build exported. OpenSLES is
 	# gone with the oal sources: the SDL backend does not touch it.
 	target_link_libraries(oxygine-sound PUBLIC libogg tremor SDL2 dl log)
+
+elseif(IOS)
+	# The iOS project compiles the OAL and null engines, and SoundHandle.cpp,
+	# which is an empty namespace and adds no symbol. Its two third-party audio
+	# dependencies are compiled into the same archive there; here they stay the
+	# targets that already own those sources -- libogg, created for this
+	# platform, and tremor, created above on every platform -- so the same
+	# objects reach the link without a second copy of the file lists. The OAL
+	# backend reaches the AL symbols through OpenAL.framework at the app link;
+	# a static archive does not consume them here, matching the Xcode target,
+	# whose Frameworks phase is empty.
+	add_subdirectory(dependencies/libogg libogg)
+	target_sources(oxygine-sound PRIVATE src/sound/SoundHandle.cpp)
+	target_compile_definitions(oxygine-sound PRIVATE OXYGINE_SOUND=1)
+	target_compile_definitions(oxygine-sound INTERFACE OXYGINE_SOUND=1)
+	target_link_libraries(oxygine-sound PUBLIC libogg tremor)
 
 else(EMSCRIPTEN)
 	if (${CMAKE_SYSTEM_NAME} MATCHES "Linux")
