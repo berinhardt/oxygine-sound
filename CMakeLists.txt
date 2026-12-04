@@ -1,15 +1,7 @@
 cmake_minimum_required (VERSION 3.16)
 
-# Android keeps clang's default C++ dialect; the Emscripten and native graphs
-# pin C++11. iOS pins gnu++11 instead: the Xcode project compiles the same
-# sources at gnu++0x, and ios-cmake-build#07 keeps that dialect for the stack.
-if (NOT ANDROID)
-   if (IOS)
-      set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=gnu++11")
-   else()
-      set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++11")
-   endif()
-endif()
+# The dialect is the product's, declared once at the root of the consuming CMake
+# tree (cxx-standard#02); this fork sets no standard of its own.
 
 # Source order is not load-bearing; the list is kept as it is.
 set(SRC
