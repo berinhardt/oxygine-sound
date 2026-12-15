@@ -37,8 +37,14 @@ void SoundHandleOAL::_play() {
 
    _xplay();
 
-   alSourcei(_alSource, AL_BYTE_OFFSET, _pos);
-   OAL_CHECK();
+   // Setting a zero offset is a no-op, and on iOS Apple OpenAL crashes in
+   // OALSource::SetQueueOffset when AL_BYTE_OFFSET is set on a source that was
+   // just stopped (still transitioning, before alSourcePlay). Only restore a
+   // real offset.
+   if (_pos > 0) {
+      alSourcei(_alSource, AL_BYTE_OFFSET, _pos);
+      OAL_CHECK();
+   }
 
    alSourcePlay(_alSource);
    OAL_CHECK();
@@ -53,8 +59,12 @@ void SoundHandleOAL::_resume() {
 
    _xresume();
 
-   alSourcei(_alSource, AL_BYTE_OFFSET, _pos);
-   OAL_CHECK();
+   // On Apple, _pause() deliberately discards the offset so _pos is zero; skip
+   // the no-op SetQueueOffset call that crashes on the stopped source.
+   if (_pos > 0) {
+      alSourcei(_alSource, AL_BYTE_OFFSET, _pos);
+      OAL_CHECK();
+   }
 
    alSourcePlay(_alSource);
    OAL_CHECK();
