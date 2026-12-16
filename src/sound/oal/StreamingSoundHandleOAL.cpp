@@ -31,6 +31,7 @@ void OAL_CHECK();
 pthread_t _thread = pthread_self();
 ThreadDispatcher _messages;
 pthread_key_t _tls;
+bool _threadRunning = false;
 
 bool _synchronized = true;
 int BUFF_SIZE = 20000;
@@ -74,7 +75,7 @@ void StreamingSoundHandleOAL::runThread() {
    pthread_attr_t attr;
    pthread_attr_init(&attr);
    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_JOINABLE);
-   pthread_create(&_thread, &attr, &_staticThreadFunc, 0);
+   _threadRunning = (pthread_create(&_thread, &attr, &_staticThreadFunc, 0) == 0);
 
    // stopThread();
 }
@@ -82,10 +83,13 @@ void StreamingSoundHandleOAL::runThread() {
 void StreamingSoundHandleOAL::stopThread() {
    _messages.clear();
    _messages.post(evnt_exit, 0, 0);
-   if (pthread_equal(_thread, pthread_self()))
+   if (pthread_equal(_thread, pthread_self())) {
+      _threadRunning = false;
       return;
+   }
    void* ptr = 0;
    pthread_join(_thread, &ptr);
+   _threadRunning = false;
    free(localMem);
    localMem = 0;
 }
@@ -104,11 +108,13 @@ void threadStopProcessing(const ThreadMessages::message& msg) {
    std::list<ThreadDispatcher::message>& messages = _messages.lockMessages();
    size_t size = messages.size();
    size_t num = 0;
-   for (auto i = messages.begin(); i != messages.end(); ++i) {
+   for (auto i = messages.begin(); i != messages.end();) {
       ThreadDispatcher::message& msg2 = *i;
       if (msg2.arg1 == msg.arg1) {
          i = messages.erase(i);
          num++;
+      } else {
+         ++i;
       }
    }
    _messages.unlockMessages();
@@ -117,8 +123,10 @@ void threadStopProcessing(const ThreadMessages::message& msg) {
 
 void StreamingSoundHandleOAL::asyncDecode() {
    if (alIsSource(_alSource)) {
-      ALint nump;
+      ALint nump = 0;
       alGetSourcei(_alSource, AL_BUFFERS_PROCESSED, &nump);
+      if (nump > STREAM_BUFFERS)
+         nump = STREAM_BUFFERS;
 
       if (nump > 0) {
          ALuint buffers[STREAM_BUFFERS];
@@ -165,6 +173,7 @@ StreamingSoundHandleOAL::StreamingSoundHandleOAL() : _stream(0), _reset(false) {
 }
 
 StreamingSoundHandleOAL::~StreamingSoundHandleOAL() {
+   stopAsyncDecode();
    if (ss()) {
       for (int i = 0; i < STREAM_BUFFERS; ++i)
          ss()->freeBuffer(_buffers[i]);
@@ -191,6 +200,8 @@ void StreamingSoundHandleOAL::checkNoAsync() {
 }
 
 size_t StreamingSoundHandleOAL::stopAsyncDecode() {
+   if (!_threadRunning)
+      return 0;
    size_t res = (size_t)_messages.sendCallback(this, 0, threadStopProcessing, 0, true);
    OAL_CHECK();
    return res;
@@ -239,7 +250,7 @@ void StreamingSoundHandleOAL::_xupdate() {
       return;
    }
 
-   ALint nump;
+   ALint nump = 0;
    alGetSourcei(_alSource, AL_BUFFERS_PROCESSED, &nump);
    if (nump)
       _messages.postCallback(this, 0, threadDecode, 0);
